@@ -287,9 +287,14 @@ function(disk, core, firstVertex, firstEdge)
         Add(coreCycle, v);
         v := OtherVertexOfEdge(disk, v, e);
 
+        # Find the next edge of the cycle in the core.
         repeat
+            # Reference the edge between two boundary faces as e.
             e := OtherEdgeOfVertexInFace(disk, v, e, f);
+            # it is possible that e is in core, so we need to check that.
+            # if it is, then we need to handle it.
             if not e in Edges(core) then
+                # Step to the next face
                 f := NeighbourFaceByEdge(disk, f, e);
             fi;
         until e in Edges(core);
