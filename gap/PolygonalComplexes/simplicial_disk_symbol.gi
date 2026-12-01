@@ -269,54 +269,46 @@ function(disk, looseVertices, boundaryVertexPath)
 end);
 
 
-BindGlobal( "__SIMPLICIAL_DiskSymbol_ComputeTreeCycle",
-function(disk, tree, boundaryFacePath)
-    local treeCycle, v1, v2, f, newCandidates, edge;
+BindGlobal( "__SIMPLICIAL_DiskSymbol_ComputeCoreCycle",
+function(disk, core, firstVertex, firstEdge)
+    local coreCycle, startFaces, v, e, f;
 
-    treeCycle := []; # is a list of edges describing a cycle through tree.
+    startFaces := Filtered( FacesOfEdge(disk, firstEdge),
+        g -> ForAny( VerticesOfFace(disk, g), w -> IsBoundaryVertex(disk, w) ) );
+    if Length(startFaces) = 0 then
+        Error("firstEdge is not on the disks boundary walk");
+    fi;
+    f := startFaces[1];
 
-    v1 := -1;
-    v2 := -1;
+    coreCycle := [];
+    v := firstVertex;
+    e := firstEdge;
+    repeat
+        Add(coreCycle, v);
+        v := OtherVertexOfEdge(disk, v, e);
 
-    for f in boundaryFacePath do
-        v1 := v2;
-        newCandidates := Filtered( VerticesOfFace(disk, f),
-                            v -> not IsBoundaryVertex(disk, v) );
-        if v1 <> -1 then
-            newCandidates := Filtered( newCandidates,
-                                v -> v1 in NeighbourVerticesOfVertex(tree, v) );
-        fi;
+        repeat
+            e := OtherEdgeOfVertexInFace(disk, v, e, f);
+            if not e in Edges(core) then
+                f := NeighbourFaceByEdge(disk, f, e);
+            fi;
+        until e in Edges(core);
+    until v = firstVertex and e = firstEdge;
 
-        if Length(newCandidates) = 0 then
-            continue;
-        fi;
-
-        v2 := newCandidates[1];
-
-        if v1 = -1 or v1 = v2 then
-            continue;
-        fi;
-
-        edge := Filtered( Edges(tree), e -> v1 in VerticesOfEdge(tree, e) and
-                                            v2 in VerticesOfEdge(tree, e) )[1];
-
-        Add(treeCycle, edge);
-    od;
-
-    return treeCycle;
+    return coreCycle;
 end);
 
 BindGlobal( "__SIMPLICIAL_DiskSymbol_BuildSymbol",
 function(disk, firstVertex, firstEdge)
     local allSubdisks, boundaryVertexPathOfDisk, boundaryVertexDegreesOfDisk,
-          pathDataOfDisk, layerConnects, componentLinksOfDisk, layerTreeCyclesOfDisk,
+          pathDataOfDisk, layerConnects, componentLinksOfDisk, layerCoreCycles,
           hookVertsByLooseVertOfDisk, diskQueue, queueElem,
           boundaryWalkRes, findSubcompsRes, boundaryVertexPath, boundaryEdgePath,
           boundaryFacePath, boundaryVertexDegrees, faceByBoundaryEdge, newfirstVertex,
           newFirstEdge,
           coreComplex, subdisks, subdisk, trees, tree, newComponentLinks, looseVerticesByTree,
           looseVerts, hookVertsByLooseVert, diskComponentLinks, hookLayerRet,
-          hookVertex, newTreeCycles, treeCycle, link;
+          hookVertex, newTreeCycles, coreCycle, link;
         
     allSubdisks := [];
 
@@ -325,7 +317,7 @@ function(disk, firstVertex, firstEdge)
 
     layerConnects   := [];
     componentLinksOfDisk  := [[]]; # first disk does not have any subcomponents.
-    layerTreeCyclesOfDisk := [[]]; # first disk does not have any trees.
+    layerCoreCycles := [[]]; # first disk does not have any trees.
     #
     hookVertsByLooseVertOfDisk := [];
 
@@ -389,6 +381,16 @@ function(disk, firstVertex, firstEdge)
         #
         Add(layerConnects, [hookVertex, firstVertex, firstEdge]);
 
+        # Compute the core's cycle
+        coreCycle := __SIMPLICIAL_DiskSymbol_ComputeCoreCycle(
+                        disk,
+                        coreComplex,
+                        firstVertex,
+                        firstEdge
+                        );
+        #
+        Add(layerCoreCycles, coreCycle);
+
         # Add each subdisk to queue.
         for subdisk in subdisks do
             # TODO: rework, we now need to follow the tree cycle to find correct
@@ -424,20 +426,6 @@ function(disk, firstVertex, firstEdge)
         fi;
         #
         Add(hookVertsByLooseVertOfDisk, hookVertsByLooseVert);
-
-        # Compute each tree's cycle.
-        newTreeCycles := [];
-        for tree in trees do
-            treeCycle := __SIMPLICIAL_DiskSymbol_ComputeTreeCycle(
-                            disk,
-                            tree,
-                            boundaryFacePath
-                            );
-            
-            Add(newTreeCycles, treeCycle);
-        od;
-
-        Add(layerTreeCyclesOfDisk, newTreeCycles);
     od;
 
     # TODO: compute the code.
