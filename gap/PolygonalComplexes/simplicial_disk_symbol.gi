@@ -12,7 +12,7 @@ function(disk, firstVertex, firstEdge)
     faceByBoundaryEdge    := [];
 
     if Length(Faces(disk)) = 0 then
-        return [ boundaryVertexPath, boundaryEdgePath,
+        return [ boundaryVertexPath, boundaryEdgePath, boundaryFacePath,
                  boundaryVertexDegrees, faceByBoundaryEdge ];
     fi;
 
@@ -25,7 +25,7 @@ function(disk, firstVertex, firstEdge)
 
         Add(boundaryFacePath     , FacesOfEdge(disk, boundaryEdge)[1]);
 
-        Add(boundaryVertexDegrees, Length(FacesOfEdge(disk, boundaryEdge)));
+        Add(boundaryVertexDegrees, DegreeOfVertex(disk, boundaryVertex));
 
         if VerticesOfEdge(disk, boundaryEdge)[1] = boundaryVertex then
             boundaryVertex := VerticesOfEdge(disk, boundaryEdge)[2];
@@ -64,37 +64,28 @@ function(disk, firstVertex, firstEdge)
 end);
 
 BindGlobal( "__SIMPLICIAL_DiskSymbol_HookLayer",
-function(disk, subdisk, boundaryVertexPath, boundaryEdgePath)
-    local hookVertex, hookFirstEdge, firstVertex, firstEdge, v, n, e, boundaryFace, innerFace;
+function(disk, core, boundaryVertexPath, boundaryEdgePath, visited)
+    local i, hookVertex, e, f, firstVertex, firstEdge;
 
-    hookVertex    := boundaryVertexPath[1];
-    hookFirstEdge := boundaryEdgePath[1];
-
-    # We need the face incident to the edge connecting the start vertex
-    # and the last vertex relative to the vertex path.
-    boundaryFace := FacesOfEdge(disk, boundaryEdgePath[Length(boundaryEdgePath)])[1];
-    for e in EdgesOfFace(disk, boundaryFace) do
-        if IsBoundaryEdge(disk, e) then
-            continue;
-        fi;
-
-        if   VerticesOfEdge(disk, e)[1] = hookVertex then
-            firstVertex := VerticesOfEdge(disk, e)[2];
-        elif VerticesOfEdge(disk, e)[2] = hookVertex then
-            firstVertex := VerticesOfEdge(disk, e)[1];
-        else
-            continue;
-        fi;
-
-        innerFace := Filtered( FacesOfEdge(disk, e), f -> f <> boundaryFace )[1];
-
-        firstEdge := Filtered( EdgesOfFace(disk, innerFace),
-                                    faceEdge -> faceEdge <> e and
-                                        faceEdge in EdgesOfVertex(disk, firstVertex) )[1];
-        break;
+    # Sweep each fan from the incoming to the outgoing boundary edge.
+    # A vertex such as an ear may have no incident triangle with a core edge.
+    e := Last(boundaryEdgePath);
+    for i in [1..Length(boundaryVertexPath)] do
+        hookVertex := boundaryVertexPath[i];
+        f := FacesOfEdge(disk, e)[1];
+        while e <> boundaryEdgePath[i] do
+            firstVertex := OtherVertexOfEdge(disk, hookVertex, e);
+            firstEdge := OtherEdgeOfVertexInFace(disk, firstVertex, e, f);
+            if firstEdge in Edges(core) and not firstVertex in visited then
+                return [hookVertex, firstVertex, firstEdge, f];
+            fi;
+            e := OtherEdgeOfVertexInFace(disk, hookVertex, e, f);
+            if e <> boundaryEdgePath[i] then
+                f := NeighbourFaceByEdge(disk, f, e);
+            fi;
+        od;
     od;
-
-    return [hookVertex, firstVertex, firstEdge];
+    return fail;
 end);
 
 BindGlobal( "__SIMPLICIAL_DiskSymbol_BuildCore",
@@ -135,14 +126,16 @@ function(disk, boundaryVertexPath)
         fi;
     od;
 
-    return SimplicialComplexByDownwardIncidence(peeledVerticesOfEdges, peeledEdgesOfFaces);
+    return SimplicialComplexByDownwardIncidence(
+        Difference(Vertices(disk), Union(boundaryVertexPath, Flat(peeledVerticesOfEdges))),
+        peeledVerticesOfEdges, peeledEdgesOfFaces);
 end);
 
 BindGlobal( "__SIMPLICIAL_DiskSymbol_FindSubcomponents",
 function(disk)
     local subdisks, subdisk, trees, tree, separator, vertexComponentLinks,
-          v, e, vertexHasIsolatedEdge, vertexSCCs, vertexIsTreeComponent,
-          verts, treeVerticesOfEdges, treeComplex,
+          v, e, vertexHasIsolatedEdge, vertexSCCs,
+          treeVerticesOfEdges, treeComplex,
           looseVerticesByTree, looseVertices, i;
 
     # Split into subdisks by computing the strongly connected components.
@@ -181,39 +174,20 @@ function(disk)
         od;
     od;
     #
-    vertexIsTreeComponent := [];
-    vertexComponentLinks  := [];
+    vertexComponentLinks := [];
     for v in Vertices(disk) do
-        Add(vertexIsTreeComponent, false, v);
-        Add(vertexComponentLinks , []   , v);
-
-        if   Length(vertexSCCs[v]) >= 2 then
-            vertexIsTreeComponent[v] := true;
-
-            vertexComponentLinks[v] := vertexSCCs[v];
-        elif vertexHasIsolatedEdge[v] and Length(vertexSCCs[v]) = 1 then
-            vertexIsTreeComponent[v] := true;
-
-            Add(vertexComponentLinks[v], vertexSCCs[v][1]);
-        elif Length(vertexSCCs[v]) = 0 then
-            vertexIsTreeComponent[v] := true;
+        vertexComponentLinks[v] := [];
+        if Length(vertexSCCs[v]) >= 2 or vertexHasIsolatedEdge[v] then
+            vertexComponentLinks[v] := ShallowCopy(vertexSCCs[v]);
         fi;
     od;
 
     # Derive trees
     #
     treeVerticesOfEdges := [];
-    for e in [1..Length(VerticesOfEdges(disk))] do
-        if not IsBound(VerticesOfEdges(disk)[e]) then
-            continue;
-        fi;
-        verts := VerticesOfEdge(disk, e);
-
-        if not ForAll( verts, v -> vertexIsTreeComponent[v] ) then
-            continue;
-        fi;
-
-        Add(treeVerticesOfEdges, verts, e);
+    # An edge between two separators can still belong to a subdisk.
+    for e in IsolatedEdges(disk) do
+        treeVerticesOfEdges[e] := VerticesOfEdge(disk, e);
     od;
     #
     treeComplex := SimplicialComplexByDownwardIncidence( treeVerticesOfEdges, [] );
@@ -270,16 +244,10 @@ end);
 
 
 BindGlobal( "__SIMPLICIAL_DiskSymbol_ComputeCoreCycle",
-function(disk, core, firstVertex, firstEdge)
-    local coreCycle, startFaces, v, e, f;
+function(disk, core, firstVertex, firstEdge, f)
+    local coreCycle, v, e;
 
-    startFaces := Filtered( FacesOfEdge(disk, firstEdge),
-        g -> ForAny( VerticesOfFace(disk, g), w -> IsBoundaryVertex(disk, w) ) );
-    if Length(startFaces) = 0 then
-        Error("firstEdge is not on the disks boundary walk");
-    fi;
-    f := startFaces[1];
-
+    # The hook fixes which side of a tree edge we start on.
     coreCycle := [];
     v := firstVertex;
     e := firstEdge;
@@ -313,7 +281,7 @@ function(disk, firstVertex, firstEdge)
           newFirstEdge,
           coreComplex, subdisks, subdisk, trees, tree, newComponentLinks, looseVerticesByTree,
           looseVerts, hookVertsByLooseVert, diskComponentLinks, hookLayerRet,
-          hookVertex, newTreeCycles, coreCycle, link, i, predPos, predVertex;
+          hookVertex, coreCycle, i, nextVertex, children, visited, cyclets, cycles;
         
     allSubdisks := [];
 
@@ -322,7 +290,7 @@ function(disk, firstVertex, firstEdge)
 
     layerConnects   := [];
     componentLinksOfDisk  := [[]]; # first disk does not have any subcomponents.
-    layerCoreCycles := [[]]; # first disk does not have any trees.
+    layerCoreCycles := [];
     #
     hookVertsByLooseVertOfDisk := [];
 
@@ -348,22 +316,16 @@ function(disk, firstVertex, firstEdge)
         Add(boundaryVertexPathOfDisk   , boundaryVertexPath);
         Add(boundaryVertexDegreesOfDisk, boundaryVertexDegrees);
 
-        if Length(Faces(disk)) = 1 then
-            # TODO: what is the correct way of handling disks containing
-            # just one face?
-            continue;
-        fi;
-
         coreComplex := __SIMPLICIAL_DiskSymbol_BuildCore(disk, boundaryVertexPath);
-        if Length(Vertices(coreComplex)) <= 1 then
-            # TODO: what is the correct way of handling disks whose
-            # core is empty?
+        cycles := List(IsolatedVertices(coreComplex), v -> [v]);
+        Add(layerCoreCycles, cycles);
+        if IsEmpty(Edges(coreComplex)) then
             continue;
         fi;
         #
         findSubcompsRes := __SIMPLICIAL_DiskSymbol_FindSubcomponents(coreComplex);
         #
-        subdisks            := findSubcompsRes[1];
+        subdisks            := ShallowCopy(findSubcompsRes[1]);
         trees               := findSubcompsRes[2];
         newComponentLinks   := findSubcompsRes[3]; # vertices
         looseVerticesByTree := findSubcompsRes[4];
@@ -374,79 +336,44 @@ function(disk, firstVertex, firstEdge)
         #
         Add(componentLinksOfDisk, newComponentLinks);
         #
-        # Compute the layer's core hook to the shell.
-        hookLayerRet := __SIMPLICIAL_DiskSymbol_HookLayer( disk, # shell
-                                                           coreComplex,
-                                                           boundaryVertexPath,
-                                                           boundaryEdgePath );
-        #
-        hookVertex  := hookLayerRet[1];
-        firstVertex := hookLayerRet[2];
-        firstEdge   := hookLayerRet[3];
-        #
-        Add(layerConnects, [hookVertex, firstVertex, firstEdge]);
-
-        # Compute the core's cycle
-        coreCycle := __SIMPLICIAL_DiskSymbol_ComputeCoreCycle(
-                        disk,
-                        coreComplex,
-                        firstVertex,
-                        firstEdge
-                        );
-        #
-        Add(layerCoreCycles, coreCycle);
-
-        # Add each subdisk to queue.
-        for subdisk in subdisks do
-            # The first vertex of a subdisk is the component link.
-            for link in newComponentLinks do
-                if not IsBound(link) then
-                    continue;
-                fi;
-
-                if Position(subdisks, subdisk) in link then
-                    firstVertex := Position(newComponentLinks, link);
-                    break;
-                fi;
-            od;
-
-            # The first edge is the edge connecting the predecessor vertex the first vertex
-            # and the first vertex itself from the core cycle while both vertices are in subdisk.
-            #
-            firstEdge := -1;
-            #
-            for i in [1..Length(coreCycle)] do
-                if i = Length(coreCycle) then
-                    predPos := 1;
-                else
-                    predPos := i+1;
-                fi;
-                #
-                if coreCycle[predPos] <> firstVertex then
-                    continue;
-                fi;
-
-                predVertex := coreCycle[predPos];
-                #
-                # predVertex might not be in subdisk.
-                if not predVertex in Vertices(subdisk) then
-                    continue;
-                fi;
-                #
-                firstEdge := Intersection(
-                                EdgesOfVertex(subdisk, firstVertex),
-                                EdgesOfVertex(subdisk, predVertex)
-                            )[1];
-
+        # Boundary chords can split the core into several components.
+        children := [];
+        visited := [];
+        while true do
+            hookLayerRet := __SIMPLICIAL_DiskSymbol_HookLayer(
+                disk, coreComplex, boundaryVertexPath, boundaryEdgePath, visited);
+            if hookLayerRet = fail then
                 break;
-            od;
-
-            if firstEdge = -1 then
-                Error("did not find first edge for subdisk");
             fi;
+            hookVertex  := hookLayerRet[1];
+            firstVertex := hookLayerRet[2];
+            firstEdge   := hookLayerRet[3];
+            Add(layerConnects, [hookVertex, firstVertex, firstEdge]);
 
-            Add(diskQueue, [subdisk, firstVertex, firstEdge]);
+            coreCycle := __SIMPLICIAL_DiskSymbol_ComputeCoreCycle(
+                disk, coreComplex, firstVertex, firstEdge, hookLayerRet[4]);
+            Add(cycles, coreCycle);
+            UniteSet(visited, Set(coreCycle));
+
+            # The first directed boundary edge identifies both the child and
+            # its starting direction, even when children share a vertex.
+            for i in [1..Length(coreCycle)] do
+                firstVertex := coreCycle[i];
+                nextVertex := coreCycle[1 + i mod Length(coreCycle)];
+                firstEdge := Intersection(EdgesOfVertex(coreComplex, firstVertex),
+                                          EdgesOfVertex(coreComplex, nextVertex))[1];
+                subdisk := First(subdisks, s -> firstEdge in Edges(s));
+                if subdisk <> fail then
+                    Add(children, [subdisk, firstVertex, firstEdge]);
+                    Remove(subdisks, Position(subdisks, subdisk));
+                fi;
+            od;
         od;
+        if not IsEmpty(subdisks) then
+            Error("core walk missed a subdisk");
+        fi;
+        # Remove takes the last entry, so push children in reverse walk order.
+        Append(diskQueue, Reversed(children));
 
         looseVerts := Union(looseVerticesByTree);
         #
@@ -463,23 +390,28 @@ function(disk, firstVertex, firstEdge)
         Add(hookVertsByLooseVertOfDisk, hookVertsByLooseVert);
     od;
 
-    # TODO: compute the code.
-
-    return Error("Not implemented yet\n");
+    cyclets := List(boundaryVertexDegreesOfDisk, degrees ->
+        Concatenation("(", JoinStringsWithSeparator(List(degrees, d -> String(4-d)), ","), ")"));
+    if ValueOption("coreCycles") = true then
+        for i in [1..Length(cyclets)] do
+            Append(cyclets[i], Concatenation(" core=", String(layerCoreCycles[i])));
+        od;
+    fi;
+    return JoinStringsWithSeparator(cyclets, "\n");
 end);
 
 
 InstallMethod( DiskSymbolOfSimplicialComplex,
 "for a simplicial complex and two positive integers",
-[IsSimplicialComplex, IsPosInt, IsPosInt],
+[IsPolygonalComplex, IsPosInt, IsPosInt],
 function(complex, firstVertex, firstEdge)
     # Check if complex is a simplicial disk
     if   not IsSimplicialSurface(complex) then
         Error("DiskSymbolOfSimplicialComplex: complex must be a simplicial surface\n");
     elif EulerCharacteristic(complex) <> 1 then
         Error("DiskSymbolOfSimplicialComplex: euler characteristic of complex must be equal to 1\n");
-    elif not IsClosedComplex(complex)      then
-        Error("DiskSymbolOfSimplicialComplex: complex must be closed\n");
+    elif IsClosedComplex(complex)      then
+        Error("DiskSymbolOfSimplicialComplex: complex must have a boundary\n");
     elif not IsConnectedComplex(complex)   then
         Error("DiskSymbolOfSimplicialComplex: complex must be connected\n");
     fi;
@@ -490,6 +422,8 @@ function(complex, firstVertex, firstEdge)
     elif not IsBoundaryEdge  (complex, firstEdge  ) then
         Error(Concatenation("DiskSymbolOfSimplicialComplex: given value for argument ",
                             "firstEdge must be a boundary edge of given complex\n"));
+    elif not firstVertex in VerticesOfEdge(complex, firstEdge) then
+        Error("DiskSymbolOfSimplicialComplex: firstEdge must contain firstVertex\n");
     fi;
 
     return DiskSymbolOfSimplicialComplexNC(complex, firstVertex, firstEdge);
@@ -498,11 +432,11 @@ end);
 
 InstallMethod( DiskSymbolOfSimplicialComplexNC,
 "for a simplicial complex and two positive integers",
-[IsSimplicialComplex, IsPosInt, IsPosInt],
+[IsPolygonalComplex, IsPosInt, IsPosInt],
 function(complex, firstVertex, firstEdge)
     local complexCpy;
 
     complexCpy := ShallowCopy(complex);
 
-    __SIMPLICIAL_DiskSymbol_BuildSymbol(complexCpy, firstVertex, firstEdge);
+    return __SIMPLICIAL_DiskSymbol_BuildSymbol(complexCpy, firstVertex, firstEdge);
 end);
