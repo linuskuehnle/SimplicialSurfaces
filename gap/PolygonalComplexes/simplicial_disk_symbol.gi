@@ -313,7 +313,7 @@ function(disk, firstVertex, firstEdge)
           newFirstEdge,
           coreComplex, subdisks, subdisk, trees, tree, newComponentLinks, looseVerticesByTree,
           looseVerts, hookVertsByLooseVert, diskComponentLinks, hookLayerRet,
-          hookVertex, newTreeCycles, coreCycle, link;
+          hookVertex, newTreeCycles, coreCycle, link, i, predPos, predVertex;
         
     allSubdisks := [];
 
@@ -398,9 +398,6 @@ function(disk, firstVertex, firstEdge)
 
         # Add each subdisk to queue.
         for subdisk in subdisks do
-            # TODO: rework, we now need to follow the tree cycle to find correct
-            # first vertex and edge.
-
             # The first vertex of a subdisk is the component link.
             for link in newComponentLinks do
                 if not IsBound(link) then
@@ -412,8 +409,41 @@ function(disk, firstVertex, firstEdge)
                     break;
                 fi;
             od;
-            firstEdge   := Filtered( EdgesOfVertex(subdisk, firstVertex),
-                                        e -> IsBoundaryEdge(subdisk, e) )[1];
+
+            # The first edge is the edge connecting the predecessor vertex the first vertex
+            # and the first vertex itself from the core cycle while both vertices are in subdisk.
+            #
+            firstEdge := -1;
+            #
+            for i in [1..Length(coreCycle)] do
+                if i = Length(coreCycle) then
+                    predPos := 1;
+                else
+                    predPos := i+1;
+                fi;
+                #
+                if coreCycle[predPos] <> firstVertex then
+                    continue;
+                fi;
+
+                predVertex := coreCycle[predPos];
+                #
+                # predVertex might not be in subdisk.
+                if not predVertex in Vertices(subdisk) then
+                    continue;
+                fi;
+                #
+                firstEdge := Intersection(
+                                EdgesOfVertex(subdisk, firstVertex),
+                                EdgesOfVertex(subdisk, predVertex)
+                            )[1];
+
+                break;
+            od;
+
+            if firstEdge = -1 then
+                Error("did not find first edge for subdisk");
+            fi;
 
             Add(diskQueue, [subdisk, firstVertex, firstEdge]);
         od;
