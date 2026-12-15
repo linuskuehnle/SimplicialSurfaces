@@ -63,31 +63,6 @@ function(disk, firstVertex, firstEdge)
              boundaryVertexDegrees, faceByBoundaryEdge ];
 end);
 
-BindGlobal( "__SIMPLICIAL_DiskSymbol_HookLayer",
-function(disk, core, boundaryVertexPath, boundaryEdgePath, visited)
-    local i, hookVertex, e, f, firstVertex, firstEdge;
-
-    # Sweep each fan from the incoming to the outgoing boundary edge.
-    # A vertex such as an ear may have no incident triangle with a core edge.
-    e := Last(boundaryEdgePath);
-    for i in [1..Length(boundaryVertexPath)] do
-        hookVertex := boundaryVertexPath[i];
-        f := FacesOfEdge(disk, e)[1];
-        while e <> boundaryEdgePath[i] do
-            firstVertex := OtherVertexOfEdge(disk, hookVertex, e);
-            firstEdge := OtherEdgeOfVertexInFace(disk, firstVertex, e, f);
-            if firstEdge in Edges(core) and not firstVertex in visited then
-                return [hookVertex, firstVertex, firstEdge, f];
-            fi;
-            e := OtherEdgeOfVertexInFace(disk, hookVertex, e, f);
-            if e <> boundaryEdgePath[i] then
-                f := NeighbourFaceByEdge(disk, f, e);
-            fi;
-        od;
-    od;
-    return fail;
-end);
-
 BindGlobal( "__SIMPLICIAL_DiskSymbol_BuildCore",
 function(disk, boundaryVertexPath)
     local isBoundaryVertex, peeledVerticesOfEdges, peeledEdgesOfFaces,
@@ -271,6 +246,40 @@ function(disk, core, firstVertex, firstEdge, f)
     return coreCycle;
 end);
 
+BindGlobal( "__SIMPLICIAL_DiskSymbol_HookLayer",
+function(disk, core, boundaryVertexPath, boundaryEdgePath)
+    local hooks, visited, i, hookVertex, e, f, firstVertex, firstEdge, cycle;
+
+    # The first eligible boundary vertex wins for each component. A chord
+    # can expose several components in the same fan, so finish the fan.
+    hooks := [];
+    visited := [];
+    # A vertex such as an ear may have no incident triangle with a core edge.
+    e := Last(boundaryEdgePath);
+    for i in [1..Length(boundaryVertexPath)] do
+        hookVertex := boundaryVertexPath[i];
+        f := FacesOfEdge(disk, e)[1];
+        while e <> boundaryEdgePath[i] do
+            # Sweep from the incoming to the outgoing boundary edge.
+            # Starting the opposite edge at the endpoint on the incoming
+            # spoke gives the core walk the same orientation as the boundary.
+            firstVertex := OtherVertexOfEdge(disk, hookVertex, e);
+            firstEdge := OtherEdgeOfVertexInFace(disk, firstVertex, e, f);
+            if firstEdge in Edges(core) and not firstVertex in visited then
+                cycle := __SIMPLICIAL_DiskSymbol_ComputeCoreCycle(
+                    disk, core, firstVertex, firstEdge, f);
+                Add(hooks, rec(vertex := hookVertex, edge := firstEdge, cycle := cycle));
+                UniteSet(visited, Set(cycle));
+            fi;
+            e := OtherEdgeOfVertexInFace(disk, hookVertex, e, f);
+            if e <> boundaryEdgePath[i] then
+                f := NeighbourFaceByEdge(disk, f, e);
+            fi;
+        od;
+    od;
+    return hooks;
+end);
+
 BindGlobal( "__SIMPLICIAL_DiskSymbol_BuildSymbol",
 function(disk, firstVertex, firstEdge)
     local allSubdisks, boundaryVertexPathOfDisk, boundaryVertexDegreesOfDisk,
@@ -280,8 +289,8 @@ function(disk, firstVertex, firstEdge)
           boundaryFacePath, boundaryVertexDegrees, faceByBoundaryEdge, newfirstVertex,
           newFirstEdge,
           coreComplex, subdisks, subdisk, trees, tree, newComponentLinks, looseVerticesByTree,
-          looseVerts, hookVertsByLooseVert, diskComponentLinks, hookLayerRet,
-          hookVertex, coreCycle, i, nextVertex, children, visited, cyclets, cycles;
+          looseVerts, hookVertsByLooseVert, diskComponentLinks, hook,
+          coreCycle, i, nextVertex, children, cyclets, cycles;
         
     allSubdisks := [];
 
@@ -338,22 +347,11 @@ function(disk, firstVertex, firstEdge)
         #
         # Boundary chords can split the core into several components.
         children := [];
-        visited := [];
-        while true do
-            hookLayerRet := __SIMPLICIAL_DiskSymbol_HookLayer(
-                disk, coreComplex, boundaryVertexPath, boundaryEdgePath, visited);
-            if hookLayerRet = fail then
-                break;
-            fi;
-            hookVertex  := hookLayerRet[1];
-            firstVertex := hookLayerRet[2];
-            firstEdge   := hookLayerRet[3];
-            Add(layerConnects, [hookVertex, firstVertex, firstEdge]);
-
-            coreCycle := __SIMPLICIAL_DiskSymbol_ComputeCoreCycle(
-                disk, coreComplex, firstVertex, firstEdge, hookLayerRet[4]);
+        for hook in __SIMPLICIAL_DiskSymbol_HookLayer(
+                disk, coreComplex, boundaryVertexPath, boundaryEdgePath) do
+            coreCycle := hook.cycle;
+            Add(layerConnects, [hook.vertex, coreCycle[1], hook.edge]);
             Add(cycles, coreCycle);
-            UniteSet(visited, Set(coreCycle));
 
             # The first directed boundary edge identifies both the child and
             # its starting direction, even when children share a vertex.
