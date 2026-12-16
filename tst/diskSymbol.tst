@@ -27,13 +27,24 @@ gap> diskHookStarts(disk,3,4);
 [ [ 3, 14, 16 ] ]
 gap> diskHookStarts(disk,3,2);
 [ [ 3, 17, 16 ] ]
-gap> Print(DiskSymbolOfSimplicialComplex(disk,1,edgeBetween(disk,1,2)),"\n");
+gap> symbol := DiskSymbolOfSimplicialComplex(disk,1,edgeBetween(disk,1,2));;
+gap> Print(ReplacedString(symbol," core=", "\ncore="),"\n");
+firstVertex=1 firstEdge=1 faceDegrees=(2,3,4,2,4,3,2,3,3,3,3,3)
 (2,1,0,2,0,1,2,1,1,1,1)
-gap> Print(DiskSymbolOfSimplicialComplex(disk,8,edgeBetween(disk,8,7)),"\n");
+core=[ [ 13, 14, 16, 17, 16, 18, 19, 20, 18, 16, 15 ] ]
+firstVertex=13 firstEdge=36 faceDegrees=(1,2,1,2)
+core empty
+firstVertex=18 firstEdge=43 faceDegrees=(1,1,1)
+core empty
+gap> symbol := DiskSymbolOfSimplicialComplex(disk,8,edgeBetween(disk,8,7));;
+gap> Print(ReplacedString(symbol," core=", "\ncore="),"\n");
+firstVertex=8 firstEdge=20 faceDegrees=(3,2,3,4,2,4,3,2,3,3,3,3)
 (1,2,1,0,2,0,1,2,1,1,1)
-gap> PositionSublist(DiskSymbolOfSimplicialComplex(disk,1,edgeBetween(disk,1,2):coreCycles),
->     "core=[ [ 13, 14, 16, 17, 16, 18, 19, 20, 18, 16, 15 ] ]") <> fail;
-true
+core=[ [ 20, 19, 18, 16, 17, 16, 14, 13, 15, 16, 18 ] ]
+firstVertex=20 firstEdge=45 faceDegrees=(1,1,1)
+core empty
+firstVertex=16 firstEdge=39 faceDegrees=(1,2,1,2)
+core empty
 
 # The three visits to vertex 16 cover different exterior sectors.
 gap> path := __SIMPLICIAL_DiskSymbol_BoundaryWalk(disk,1,edgeBetween(disk,1,2));;
@@ -44,20 +55,26 @@ gap> hook.counts{Positions(hook.cycle,16)};
 
 # An outer boundary alone contributes no cyclet.
 gap> disk := SimplicialSurfaceByVerticesInFaces([[1,2,3]]);;
-gap> DiskSymbolOfSimplicialComplex(disk,1,edgeBetween(disk,1,2));
-""
+gap> Print(DiskSymbolOfSimplicialComplex(disk,1,edgeBetween(disk,1,2)),"\n");
+firstVertex=1 firstEdge=1 faceDegrees=(1,1,1)
+core empty
 
 # A singleton core has one sector covering all three boundary faces.
 gap> disk := SimplicialSurfaceByVerticesInFaces([[1,2,4],[2,3,4],[3,1,4]]);;
-gap> DiskSymbolOfSimplicialComplex(disk,1,edgeBetween(disk,1,2):coreCycles);
-"(3) core=[ [ 4 ] ]"
+gap> Print(DiskSymbolOfSimplicialComplex(disk,1,edgeBetween(disk,1,2)),"\n");
+firstVertex=1 firstEdge=1 faceDegrees=(2,2,2)
+(3) core=[ [ 4 ] ]
 
 # Three layers, each with a single subdisk until the terminal triangle.
 gap> ring := i -> List([[1,2,4],[2,4,5],[2,3,5],[3,5,6],[3,1,6],[1,6,4]],f->f+i);;
 gap> disk := SimplicialSurfaceByVerticesInFaces(Concatenation(ring(0),ring(3),[[7,8,9]]));;
-gap> Print(DiskSymbolOfSimplicialComplex(disk,1,edgeBetween(disk,1,2):coreCycles),"\n");
+gap> Print(DiskSymbolOfSimplicialComplex(disk,1,edgeBetween(disk,1,2)),"\n");
+firstVertex=1 firstEdge=1 faceDegrees=(3,3,3)
 (1,1,1) core=[ [ 6, 4, 5 ] ]
+firstVertex=6 firstEdge=11 faceDegrees=(3,3,3)
 (1,1,1) core=[ [ 8, 9, 7 ] ]
+firstVertex=8 firstEdge=21 faceDegrees=(1,1,1)
+core empty
 
 # A boundary chord separates two triangular cores.
 gap> disk := SimplicialSurfaceByVerticesInFaces(Concatenation(ring(0),
@@ -68,9 +85,14 @@ gap> diskHookStarts(disk,1,2);
 [ [ 1, 8, 9 ], [ 1, 6, 4 ] ]
 gap> diskHookStarts(disk,1,7);
 [ [ 1, 4, 6 ], [ 1, 9, 8 ] ]
-gap> Print(DiskSymbolOfSimplicialComplex(disk,1,edgeBetween(disk,1,2):coreCycles),"\n");
+gap> Print(DiskSymbolOfSimplicialComplex(disk,1,edgeBetween(disk,1,2)),"\n");
+firstVertex=1 firstEdge=1 faceDegrees=(6,3,6,3)
 (1,0,1) core=[ [ 8, 9, 10 ] ]
 (0,1,1) core=[ [ 6, 4, 5 ] ]
+firstVertex=8 firstEdge=21 faceDegrees=(1,1,1)
+core empty
+firstVertex=6 firstEdge=17 faceDegrees=(1,1,1)
+core empty
 
 # Removing [1,8,9] gives a five-vertex core walk, then a single edge.
 gap> sphere := SimplicialSurfaceByVerticesInFaces([
@@ -80,6 +102,8 @@ gap> disk := RemoveFace(sphere,3);;
 gap> List([1,8,9],v -> Length(FacesOfVertex(disk,v)));
 [ 3, 5, 3 ]
 gap> Print(DiskSymbolOfSimplicialComplex(disk,1,edgeBetween(disk,1,8)),"\n");
-(1,1,0,0,1)
-(1,2)
+firstVertex=1 firstEdge=2 faceDegrees=(3,5,3)
+(1,1,0,0,1) core=[ [ 7, 10, 6, 4, 5 ] ]
+firstVertex=7 firstEdge=22 faceDegrees=(3,1,4,2,3)
+(1,2) core=[ [ 3, 2 ] ]
 gap> STOP_TEST("diskSymbol.tst", 1);
