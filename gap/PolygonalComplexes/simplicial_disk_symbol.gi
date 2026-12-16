@@ -1,19 +1,18 @@
 BindGlobal( "__SIMPLICIAL_DiskSymbol_BoundaryWalk",
 function(disk, firstVertex, firstEdge)
     local boundaryVertexPath, boundaryEdgePath, boundaryFacePath,
-          boundaryVertexDegrees, faceByBoundaryEdge,
+          faceByBoundaryEdge,
           newfirstVertex, newFirstEdge, boundaryVertex, boundaryEdge,
           boundaryFace, innerFace, edge, foundNewEdge;
 
     boundaryVertexPath    := [];
     boundaryEdgePath      := [];
     boundaryFacePath      := [];
-    boundaryVertexDegrees := [];
     faceByBoundaryEdge    := [];
 
     if Length(Faces(disk)) = 0 then
         return [ boundaryVertexPath, boundaryEdgePath, boundaryFacePath,
-                 boundaryVertexDegrees, faceByBoundaryEdge ];
+                 faceByBoundaryEdge ];
     fi;
 
     # Create a cyclic vertex path from firstVertex in direction of firstEdge
@@ -24,8 +23,6 @@ function(disk, firstVertex, firstEdge)
         Add(boundaryEdgePath     , boundaryEdge);
 
         Add(boundaryFacePath     , FacesOfEdge(disk, boundaryEdge)[1]);
-
-        Add(boundaryVertexDegrees, DegreeOfVertex(disk, boundaryVertex));
 
         if VerticesOfEdge(disk, boundaryEdge)[1] = boundaryVertex then
             boundaryVertex := VerticesOfEdge(disk, boundaryEdge)[2];
@@ -60,7 +57,7 @@ function(disk, firstVertex, firstEdge)
     od;
 
     return [ boundaryVertexPath, boundaryEdgePath, boundaryFacePath,
-             boundaryVertexDegrees, faceByBoundaryEdge ];
+             faceByBoundaryEdge ];
 end);
 
 BindGlobal( "__SIMPLICIAL_DiskSymbol_BuildCore",
@@ -220,35 +217,41 @@ end);
 
 BindGlobal( "__SIMPLICIAL_DiskSymbol_ComputeCoreCycle",
 function(disk, core, firstVertex, firstEdge, f)
-    local coreCycle, v, e;
+    local coreCycle, counts, count, v, e;
 
     # The hook fixes which side of a tree edge we start on.
     coreCycle := [];
+    counts := [];
     v := firstVertex;
     e := firstEdge;
     repeat
         Add(coreCycle, v);
         v := OtherVertexOfEdge(disk, v, e);
 
-        # Find the next edge of the cycle in the core.
+        # Sweep only the exterior sector between these two core edges.
+        # A later visit to v can have a different sector.
+        count := 0;
         repeat
-            # Reference the edge between two boundary faces as e.
+            if ForAny(EdgesOfFace(disk, f), edge -> IsBoundaryEdge(disk, edge)) then
+                count := count + 1;
+            fi;
             e := OtherEdgeOfVertexInFace(disk, v, e, f);
-            # it is possible that e is in core, so we need to check that.
-            # if it is, then we need to handle it.
             if not e in Edges(core) then
                 # Step to the next face
                 f := NeighbourFaceByEdge(disk, f, e);
             fi;
         until e in Edges(core);
+        Add(counts, count);
     until v = firstVertex and e = firstEdge;
 
-    return coreCycle;
+    # Each sweep counts the arrival vertex. The last arrival closes the walk.
+    Add(counts, Remove(counts), 1);
+    return rec(cycle := coreCycle, counts := counts);
 end);
 
 BindGlobal( "__SIMPLICIAL_DiskSymbol_HookLayer",
 function(disk, core, boundaryVertexPath, boundaryEdgePath)
-    local hooks, visited, i, hookVertex, e, f, firstVertex, firstEdge, cycle;
+    local hooks, visited, i, hookVertex, e, f, firstVertex, firstEdge, hook;
 
     # The first eligible boundary vertex wins for each component. A chord
     # can expose several components in the same fan, so finish the fan.
@@ -266,10 +269,12 @@ function(disk, core, boundaryVertexPath, boundaryEdgePath)
             firstVertex := OtherVertexOfEdge(disk, hookVertex, e);
             firstEdge := OtherEdgeOfVertexInFace(disk, firstVertex, e, f);
             if firstEdge in Edges(core) and not firstVertex in visited then
-                cycle := __SIMPLICIAL_DiskSymbol_ComputeCoreCycle(
+                hook := __SIMPLICIAL_DiskSymbol_ComputeCoreCycle(
                     disk, core, firstVertex, firstEdge, f);
-                Add(hooks, rec(vertex := hookVertex, edge := firstEdge, cycle := cycle));
-                UniteSet(visited, Set(cycle));
+                hook.vertex := hookVertex;
+                hook.edge := firstEdge;
+                Add(hooks, hook);
+                UniteSet(visited, Set(hook.cycle));
             fi;
             e := OtherEdgeOfVertexInFace(disk, hookVertex, e, f);
             if e <> boundaryEdgePath[i] then
@@ -282,24 +287,23 @@ end);
 
 BindGlobal( "__SIMPLICIAL_DiskSymbol_BuildSymbol",
 function(disk, firstVertex, firstEdge)
-    local allSubdisks, boundaryVertexPathOfDisk, boundaryVertexDegreesOfDisk,
-          pathDataOfDisk, layerConnects, componentLinksOfDisk, layerCoreCycles,
+    local allSubdisks, boundaryVertexPathOfDisk, walks,
+          pathDataOfDisk, layerConnects, componentLinksOfDisk,
           hookVertsByLooseVertOfDisk, diskQueue, queueElem,
           boundaryWalkRes, findSubcompsRes, boundaryVertexPath, boundaryEdgePath,
-          boundaryFacePath, boundaryVertexDegrees, faceByBoundaryEdge, newfirstVertex,
+          boundaryFacePath, faceByBoundaryEdge, newfirstVertex,
           newFirstEdge,
           coreComplex, subdisks, subdisk, trees, tree, newComponentLinks, looseVerticesByTree,
           looseVerts, hookVertsByLooseVert, diskComponentLinks, hook,
-          coreCycle, i, nextVertex, children, cyclets, cycles;
+          coreCycle, i, nextVertex, children, cyclets, v;
         
     allSubdisks := [];
 
     boundaryVertexPathOfDisk    := [];
-    boundaryVertexDegreesOfDisk := [];
+    walks := [];
 
     layerConnects   := [];
     componentLinksOfDisk  := [[]]; # first disk does not have any subcomponents.
-    layerCoreCycles := [];
     #
     hookVertsByLooseVertOfDisk := [];
 
@@ -319,15 +323,16 @@ function(disk, firstVertex, firstEdge)
         boundaryVertexPath    := boundaryWalkRes[1];
         boundaryEdgePath      := boundaryWalkRes[2];
         boundaryFacePath      := boundaryWalkRes[3];
-        boundaryVertexDegrees := boundaryWalkRes[4];
-        faceByBoundaryEdge    := boundaryWalkRes[5];
+        faceByBoundaryEdge    := boundaryWalkRes[4];
         #
         Add(boundaryVertexPathOfDisk   , boundaryVertexPath);
-        Add(boundaryVertexDegreesOfDisk, boundaryVertexDegrees);
 
         coreComplex := __SIMPLICIAL_DiskSymbol_BuildCore(disk, boundaryVertexPath);
-        cycles := List(IsolatedVertices(coreComplex), v -> [v]);
-        Add(layerCoreCycles, cycles);
+        # An isolated vertex has one exterior sector covering its whole fan.
+        for v in IsolatedVertices(coreComplex) do
+            Add(walks, rec(cycle := [v], counts :=
+                [Length(Intersection(FacesOfVertex(disk, v), boundaryFacePath))]));
+        od;
         if IsEmpty(Edges(coreComplex)) then
             continue;
         fi;
@@ -351,7 +356,7 @@ function(disk, firstVertex, firstEdge)
                 disk, coreComplex, boundaryVertexPath, boundaryEdgePath) do
             coreCycle := hook.cycle;
             Add(layerConnects, [hook.vertex, coreCycle[1], hook.edge]);
-            Add(cycles, coreCycle);
+            Add(walks, hook);
 
             # The first directed boundary edge identifies both the child and
             # its starting direction, even when children share a vertex.
@@ -388,11 +393,11 @@ function(disk, firstVertex, firstEdge)
         Add(hookVertsByLooseVertOfDisk, hookVertsByLooseVert);
     od;
 
-    cyclets := List(boundaryVertexDegreesOfDisk, degrees ->
-        Concatenation("(", JoinStringsWithSeparator(List(degrees, d -> String(4-d)), ","), ")"));
+    cyclets := List(walks, walk ->
+        Concatenation("(", JoinStringsWithSeparator(List(walk.counts, String), ","), ")"));
     if ValueOption("coreCycles") = true then
         for i in [1..Length(cyclets)] do
-            Append(cyclets[i], Concatenation(" core=", String(layerCoreCycles[i])));
+            Append(cyclets[i], Concatenation(" core=", String([walks[i].cycle])));
         od;
     fi;
     return JoinStringsWithSeparator(cyclets, "\n");
