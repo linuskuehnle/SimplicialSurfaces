@@ -415,8 +415,8 @@ InstallGlobalFunction("__SIMPLICIAL_LibraryConstructIndexRecursive",
                     binIndex := ReadAsFunction(fileBinary)();
                     fileIn := InputTextFile(Concatenation(path, file));
 
+                    # Read sequentially to avoid repeated decompression when seeking in gzip files.
                     for i in [1..Length(binIndex)-1] do
-                        SeekPositionStream(fileIn, binIndex[i]);
                         line := ReadLine(fileIn);
                         surf := __SIMPLICIAL_LibraryParseString(line, path); # Giving path forces computation of every surface
 
