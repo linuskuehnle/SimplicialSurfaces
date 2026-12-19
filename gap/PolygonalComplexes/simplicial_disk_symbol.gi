@@ -287,7 +287,7 @@ end);
 
 BindGlobal( "__SIMPLICIAL_DiskSymbol_BuildSymbol",
 function(disk, firstVertex, firstEdge)
-    local allSubdisks, boundaryVertexPathOfDisk, walks,
+    local allSubdisks, boundaryVertexPathOfDisk, lines,
           pathDataOfDisk, layerConnects, componentLinksOfDisk,
           hookVertsByLooseVertOfDisk, diskQueue, queueElem,
           boundaryWalkRes, findSubcompsRes, boundaryVertexPath, boundaryEdgePath,
@@ -295,12 +295,16 @@ function(disk, firstVertex, firstEdge)
           newFirstEdge,
           coreComplex, subdisks, subdisk, trees, tree, newComponentLinks, looseVerticesByTree,
           looseVerts, hookVertsByLooseVert, diskComponentLinks, hook,
-          coreCycle, i, nextVertex, children, cyclets, v;
+          coreCycle, i, nextVertex, children, faceDegrees, formatCoreWalk, v;
         
     allSubdisks := [];
 
     boundaryVertexPathOfDisk    := [];
-    walks := [];
+    lines := [];
+    formatCoreWalk := function(cycle, counts)
+        return Concatenation("(", JoinStringsWithSeparator(List(counts, String), ","),
+                             ") core=", String([cycle]));
+    end;
 
     layerConnects   := [];
     componentLinksOfDisk  := [[]]; # first disk does not have any subcomponents.
@@ -327,10 +331,21 @@ function(disk, firstVertex, firstEdge)
         #
         Add(boundaryVertexPathOfDisk   , boundaryVertexPath);
 
+        # Record the current disk before the core walk selects child starts.
+        faceDegrees := List(boundaryVertexPath, v -> FaceDegreeOfVertex(disk, v));
+        Add(lines, Concatenation("firstVertex=", String(firstVertex),
+                                 " firstEdge=", String(firstEdge),
+                                 " faceDegrees=(", JoinStringsWithSeparator(
+                                     List(faceDegrees, String), ","), ")"));
+
         coreComplex := __SIMPLICIAL_DiskSymbol_BuildCore(disk, boundaryVertexPath);
+        if IsEmpty(Vertices(coreComplex)) then
+            Add(lines, "core empty");
+            continue;
+        fi;
         # An isolated vertex has one exterior sector covering its whole fan.
         for v in IsolatedVertices(coreComplex) do
-            Add(walks, rec(cycle := [v], counts :=
+            Add(lines, formatCoreWalk([v],
                 [Length(Intersection(FacesOfVertex(disk, v), boundaryFacePath))]));
         od;
         if IsEmpty(Edges(coreComplex)) then
@@ -356,7 +371,7 @@ function(disk, firstVertex, firstEdge)
                 disk, coreComplex, boundaryVertexPath, boundaryEdgePath) do
             coreCycle := hook.cycle;
             Add(layerConnects, [hook.vertex, coreCycle[1], hook.edge]);
-            Add(walks, hook);
+            Add(lines, formatCoreWalk(coreCycle, hook.counts));
 
             # The first directed boundary edge identifies both the child and
             # its starting direction, even when children share a vertex.
@@ -393,14 +408,7 @@ function(disk, firstVertex, firstEdge)
         Add(hookVertsByLooseVertOfDisk, hookVertsByLooseVert);
     od;
 
-    cyclets := List(walks, walk ->
-        Concatenation("(", JoinStringsWithSeparator(List(walk.counts, String), ","), ")"));
-    if ValueOption("coreCycles") = true then
-        for i in [1..Length(cyclets)] do
-            Append(cyclets[i], Concatenation(" core=", String([walks[i].cycle])));
-        od;
-    fi;
-    return JoinStringsWithSeparator(cyclets, "\n");
+    return JoinStringsWithSeparator(lines, "\n");
 end);
 
 
