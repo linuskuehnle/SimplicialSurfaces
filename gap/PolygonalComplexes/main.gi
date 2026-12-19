@@ -206,7 +206,8 @@ InstallMethod( \=, "for two twisted polygonal complexes with default chamber sys
     [IsTwistedPolygonalComplex and IsDefaultChamberSystem, IsTwistedPolygonalComplex and IsDefaultChamberSystem],
     function(c1, c2)
         return VerticesOfEdges(c1) = VerticesOfEdges(c2) and 
-            EdgesOfFaces(c1) = EdgesOfFaces(c2);
+            EdgesOfFaces(c1) = EdgesOfFaces(c2) and
+            VerticesAttributeOfComplex(c1) = VerticesAttributeOfComplex(c2);
     end
 );
 InstallMethod( \=, "for two twisted polygonal complexes", IsIdenticalObj,
@@ -632,6 +633,8 @@ InstallMethod( \<, "for two polygonal complexes",
         if VerticesOfEdges(complex1) <> VerticesOfEdges(complex2) then
             return VerticesOfEdges(complex1) < VerticesOfEdges(complex2);
         fi;
+        # Isolated vertices do not occur in either incidence list.
+        return VerticesAttributeOfComplex(complex1) < VerticesAttributeOfComplex(complex2);
     end
 );
 

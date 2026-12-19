@@ -28,6 +28,8 @@ BindGlobal( "SIMPLICIAL_TestAll", function()
     __SIMPLICIAL_Test_SplitEdgePath();
     __SIMPLICIAL_Test_ButterflyInsertion();
     __SIMPLICIAL_Test_IsolatedConnectedComponents();
+    __SIMPLICIAL_Test_ComponentQueryOrder();
+    __SIMPLICIAL_Test_IsolatedVertexEquality();
     __SIMPLICIAL_Test_Smaller();
     __SIMPLICIAL_Test_Connectivity();
     __SIMPLICIAL_Test_AdjacencyMatrixOfEdgeGraph();
@@ -56,6 +58,7 @@ BindGlobal( "SIMPLICIAL_TestAll", function()
         __SIMPLICIAL_Test_IncidenceGraphDigraphs();
     fi;
     __SIMPLICIAL_Test_EdgeGraphDigraphs();
+    __SIMPLICIAL_Test_IsolatedGraphVertices();
     __SIMPLICIAL_Test_FaceGraphDigraphs();
     
     if IsPackageMarkedForLoading( "Grape", ">=4.8.2" ) then

@@ -293,14 +293,16 @@ BindGlobal( "__SIMPLICIAL_Test_ConnectivityImplications", function()
     SIMPLICIAL_TestAssert(not IsStronglyConnectedComplex(obj));
 
 
-    # If there is more than one connected component, the complex is not strongly connected
+    # For face-pure complexes, strong connectivity implies connectivity.
     obj := Objectify( TwistedPolygonalComplexType, rec() );
+    SetIsFacePure(obj, true);
     SetConnectedComponentsAttributeOfComplex(obj, [1,2]);
     SIMPLICIAL_TestAssert(not IsStronglyConnectedComplex(obj));
 
 
-    # If the complex is not connected, it is not strongly connected
+    # The same implication holds when only the predicate is known.
     obj := Objectify( TwistedPolygonalComplexType, rec() );
+    SetIsFacePure(obj, true);
     SetIsConnectedComplex(obj, false);
     SIMPLICIAL_TestAssert(not IsStronglyConnectedComplex(obj));
 
@@ -312,21 +314,25 @@ BindGlobal( "__SIMPLICIAL_Test_ConnectivityImplications", function()
     SIMPLICIAL_TestAssert(ConnectedComponentOfFace(obj,1) = obj);
 
 
-    # If a complex is strongly connected, every face has the same strongly connected component
+    # If a face-pure complex is strongly connected, every face has the same strongly connected component
     obj := Objectify( TwistedPolygonalComplexType, rec() );
     SetFaces(obj, [1]);
+    SetIsFacePure(obj, true);
     SetIsStronglyConnectedComplex(obj, true);
     SIMPLICIAL_TestAssert(StronglyConnectedComponentOfFace(obj,1) = obj);
 
 
-    # If a complex is connected, there is only one connected component
+    # If a nonempty complex is connected, there is only one connected component
     obj := Objectify( TwistedPolygonalComplexType, rec() );
+    SetVerticesAttributeOfComplex(obj, [1]);
     SetIsConnectedComplex(obj, true);
     SIMPLICIAL_TestAssert(ConnectedComponentsAttributeOfComplex(obj)=[obj]);
 
 
-    # If a complex is strongly connected, there is only one strongly connected component
+    # If a face-pure complex is strongly connected, there is only one strongly connected component
     obj := Objectify( TwistedPolygonalComplexType, rec() );
+    SetFaces(obj, [1]);
+    SetIsFacePure(obj, true);
     SetIsStronglyConnectedComplex(obj, true);
     SIMPLICIAL_TestAssert(StronglyConnectedComponents(obj)=[obj]);
 
@@ -358,7 +364,7 @@ BindGlobal( "__SIMPLICIAL_Test_ConnectivityImplications", function()
     obj := Objectify( TwistedPolygonalComplexType, rec() );
     SetIsNotEdgeRamified(obj, true);
     SetIsNotVertexRamified(obj, true);
-    SetIsConnectedComplex(obj, true);
+    SetIsFacePure(obj, true);
     SetStronglyConnectedComponentsAttributeOfComplex( obj, [obj] );
     SIMPLICIAL_TestAssert(ConnectedComponentsAttributeOfComplex(obj) = [obj]);
 
@@ -366,6 +372,7 @@ BindGlobal( "__SIMPLICIAL_Test_ConnectivityImplications", function()
     SetIsNotEdgeRamified(obj, true);
     SetIsNotVertexRamified(obj, true);
     SetIsFacePure(obj, true);
+    SetVerticesAttributeOfComplex(obj, [1,2,3]);
     SetIsConnectedComplex(obj, true);
     SIMPLICIAL_TestAssert(StronglyConnectedComponents(obj)=[obj]);
 end);

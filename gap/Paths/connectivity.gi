@@ -28,12 +28,8 @@ InstallMethod( NumberOfStronglyConnectedComponents,
 );
 
 ##
-## There is some interesting symmetry between connectivity and strong 
-## connectivity: Connectivity means "connected in the incidence graph
-## of VerticesOfFaces" while strong connectivity means "connected in
-## the incidence graph of EdgesOfFaces".
-## Therefore we give a general method that can compute both of these
-## components.
+## Ordinary components connect edges through shared vertices.
+## Strong components connect faces through shared edges.
 BindGlobal( "__SIMPLICIAL_AbstractConnectedComponent", 
     function( elements, compOfElements, start )
         local change, component, internals, el;
@@ -68,58 +64,26 @@ BindGlobal( "__SIMPLICIAL_AbstractConnectedComponent",
 ##
 InstallMethod( IsConnectedComplex, "for a twisted polygonal complex", [IsTwistedPolygonalComplex], 
     function(complex)
-	    local component;
+        local component;
 
-        if Length(IsolatedVertices(complex)) > 0 then
+        if IsEmpty(Edges(complex)) then
+            return NumberOfVertices(complex) <= 1;
+        fi;
+        if not IsEmpty(IsolatedVertices(complex)) then
             return false;
         fi;
 
-        if NumberOfFaces(complex) = 0 and Length(IsolatedEdges(complex)) = 0 then
-            return true;
-        fi;
-
-        component := __SIMPLICIAL_AbstractConnectedComponent( 
-                        Edges(complex), VerticesOfEdges(complex), 
-                        Edges(complex)[1] );
-
-        if Length( component ) <> NumberOfEdges(complex) then
-            return false;
-        fi;
-
-        return true;
+        component := __SIMPLICIAL_AbstractConnectedComponent(
+            Edges(complex), VerticesOfEdges(complex), Edges(complex)[1] );
+        return Length(component) = NumberOfEdges(complex);
     end
 );
-InstallImmediateMethod( IsConnectedComplex, 
-    IsTwistedPolygonalComplex and HasConnectedComponentsAttributeOfComplex and HasVerticesAttributeOfComplex and HasEdgesOfVertices and HasVerticesOfEdges, 0, 
-    function(complex)
-	    local components;
-
-        if Length(IsolatedVertices(complex)) > 0 then
-            return false;
-        fi;
-
-	    components := ConnectedComponentsAttributeOfComplex(complex);
-	    if Length(components) > 1 then
-            return false;
-        fi;
-
-        if Length(Edges(complex)) = 0 then
-            return true;
-        fi;
-
-        components := __SIMPLICIAL_AbstractConnectedComponent( 
-                        Edges(complex), VerticesOfEdges(complex), 
-                        Edges(complex)[1] );
-
-        if Length( components ) <> NumberOfEdges(complex) then
-            return false;
-        fi;
-
-        return true;
-    end
+InstallImmediateMethod( IsConnectedComplex,
+    IsTwistedPolygonalComplex and HasConnectedComponentsAttributeOfComplex, 0,
+    complex -> Length(ConnectedComponentsAttributeOfComplex(complex)) <= 1
 );
 AddPropertyIncidence( SIMPLICIAL_ATTRIBUTE_SCHEDULER,
-    "IsConnectedComplex", ["ConnectedComponentsAttributeOfComplex", "VerticesAttributeOfComplex", "EdgesOfVertices", "VerticesOfEdges"]);
+    "IsConnectedComplex", ["ConnectedComponentsAttributeOfComplex"]);
 
 InstallMethod( IsConnectedSurface, "for a surface", [IsPolygonalSurface], 
     function(surf)
@@ -151,21 +115,9 @@ InstallImmediateMethod( IsStronglyConnectedComplex,
     end
 );
 
-InstallImmediateMethod( IsStronglyConnectedComplex, IsTwistedPolygonalComplex and 
-    HasConnectedComponentsAttributeOfComplex, 0,
-    function(complex)
-        local components;
-
-        components := ConnectedComponentsAttributeOfComplex(complex);
-        if Length(components) > 1 then
-            return false;
-        fi;
-        TryNextMethod();
-    end
-);
-
-InstallImmediateMethod( IsStronglyConnectedComplex, 
-    IsTwistedPolygonalComplex and HasIsConnectedComplex, 0,
+# In a face-pure complex every ordinary component contains a face.
+InstallImmediateMethod( IsStronglyConnectedComplex,
+    IsTwistedPolygonalComplex and IsFacePure and HasIsConnectedComplex, 0,
     function(complex)
         if not IsConnectedComplex(complex) then
             return false;
@@ -250,7 +202,7 @@ InstallMethod( StronglyConnectedComponentOfFaceNC, "for a twisted polygonal comp
     end
 );
 InstallMethod( StronglyConnectedComponentOfFaceNC, "for a twisted polygonal complex",
-    [IsTwistedPolygonalComplex and IsStronglyConnectedComplex, IsPosInt],
+    [IsTwistedPolygonalComplex and IsFacePure and IsStronglyConnectedComplex, IsPosInt],
     function(complex, face)
 	return complex; # A strongly connected surface has only one strongly connected component
     end
@@ -303,71 +255,43 @@ InstallMethod( StronglyConnectedComponentOfFaceNC, "for a twisted polygonal comp
 InstallMethod( ConnectedComponentsAttributeOfComplex,
     "for a twisted polygonal complex", [IsTwistedPolygonalComplex],
     function(complex)
-	local faces, components, f, e, v, component, isEdgeVisited,
-          unvisitedEdges, connectedEdges, voes, compVOEs,
-          isolatedEdgesComps, isolatedVertexComps;
+        local faces, components, component, remaining, v, edges, voes, e;
 
-	faces := Faces(complex);
-	components := [];
-    isEdgeVisited := List( Edges(complex), e -> false );
-	while Length(faces) > 0 do
-	    f := faces[1];
-        component := ConnectedComponentOfFace(complex, f);
-	    Append( components, [component] );
-	    faces := Difference( faces, Faces(component) );
-
-        for e in Edges(component) do
-            isEdgeVisited[e] := true;
+        faces := Faces(complex);
+        components := [];
+        while not IsEmpty(faces) do
+            component := ConnectedComponentOfFace(complex, faces[1]);
+            Add(components, component);
+            faces := Difference(faces, Faces(component));
         od;
-	od;
 
-    # Each isolated vertex is a component, hence build a complex for each isolated vertex.
-    isolatedVertexComps := List( IsolatedVertices(complex),
-                                 v -> SimplicialComplexByDownwardIncidence([v], [], []) );
-
-    components := Concatenation( components, isolatedVertexComps );
-
-    # Complexes might consist of only isolated edges so they are not found
-    # by the face walk. So we need to identify those complexes separately.
-    #
-    # Collect edges that have not been found by the face walk.
-    unvisitedEdges := Filtered( Edges(complex), e -> not isEdgeVisited[e] );
-    #
-    if Length(unvisitedEdges) = 0 then
+        # A face walk misses isolated vertices and entire components without faces.
+        remaining := Difference(Edges(complex), Union(List(components, Edges)));
+        for v in IsolatedVertices(complex) do
+            Add(components, SimplicialComplexByDownwardIncidence([v], [], []));
+        od;
+        while not IsEmpty(remaining) do
+            edges := __SIMPLICIAL_AbstractConnectedComponent(
+                remaining, VerticesOfEdges(complex), remaining[1] );
+            voes := [];
+            for e in edges do
+                voes[e] := VerticesOfEdge(complex, e);
+            od;
+            Add(components, PolygonalComplexByDownwardIncidenceNC(voes, []));
+            remaining := Difference(remaining, edges);
+        od;
         return components;
-    fi;
-    #
-    compVOEs := [];
-    while Length(unvisitedEdges) > 0 do
-        # Do BFS via vertex-edge relation on unvisited edges
-        connectedEdges := __SIMPLICIAL_AbstractConnectedComponent( 
-                                unvisitedEdges,
-                                VerticesOfEdges(complex), 
-                                unvisitedEdges[1] );
-
-        voes := [];
-        for e in connectedEdges do
-            Add(voes, VerticesOfEdge(complex, e), e);
-        od;
-        Add( compVOEs, voes );
-
-        unvisitedEdges := Difference(unvisitedEdges, connectedEdges);
-    od;
-    #
-    isolatedEdgesComps := List( compVOEs,
-                                voes -> SimplicialComplexByDownwardIncidence(voes, []) );
-
-    components := Concatenation( components, isolatedEdgesComps );
-	return components;
     end
 );
 InstallImmediateMethod( ConnectedComponentsAttributeOfComplex,
-    IsTwistedPolygonalComplex and IsConnectedComplex, 0, 
+    IsTwistedPolygonalComplex and IsConnectedComplex and HasVerticesAttributeOfComplex, 0,
     function(complex)
-	return [complex];
+        if IsEmpty(VerticesAttributeOfComplex(complex)) then
+            return [];
+        fi;
+        return [complex];
     end
 );
-
 
 InstallMethod( StronglyConnectedComponentsAttributeOfComplex,
     "for a twisted polygonal complex", [IsTwistedPolygonalComplex],
@@ -387,8 +311,11 @@ InstallMethod( StronglyConnectedComponentsAttributeOfComplex,
     end
 );
 InstallImmediateMethod( StronglyConnectedComponentsAttributeOfComplex,
-    IsTwistedPolygonalComplex and IsStronglyConnectedComplex, 0,
+    IsTwistedPolygonalComplex and IsFacePure and IsStronglyConnectedComplex and HasFaces, 0,
     function(complex)
+        if IsEmpty(Faces(complex)) then
+            return [];
+        fi;
         return [complex];
     end
 );
@@ -417,40 +344,23 @@ AddPropertyIncidence( SIMPLICIAL_ATTRIBUTE_SCHEDULER,
     "IsConnectedComplex", ["StronglyConnectedComponentsAttributeOfComplex", "IsFacePure"]);
 
 InstallMethod( ConnectedComponentsAttributeOfComplex,
-    "for a twisted polygonal complex with strongly connected components",
-    [IsTwistedPolygonalComplex and HasStronglyConnectedComponentsAttributeOfComplex ],
-    function( complex )
-        local strongComponents, components, vertList, check, newComponent,
-            currentVert, done, i;
+    "for a face-pure complex with known strongly connected components",
+    [IsTwistedPolygonalComplex and IsFacePure and HasStronglyConnectedComponentsAttributeOfComplex],
+    function(complex)
+        local strong, vertices, remaining, components, group, faces;
 
-        strongComponents := StronglyConnectedComponents(complex);
+        # Only in a face-pure complex do the strong components cover all cells.
+        strong := StronglyConnectedComponents(complex);
+        vertices := List(strong, VerticesAttributeOfComplex);
+        remaining := [1..Length(strong)];
         components := [];
-        if strongComponents = [] then
-            return [];
-        fi;
-
-        vertList := List( strongComponents, VerticesAttributeOfComplex );
-
-        check := [1..Length(strongComponents)];
-        while Length(check) > 0 do
-            newComponent := [ check[1] ];
-            currentVert := vertList[ check[1] ];
-            done := false;
-            while not done do
-                done := true;
-                for i in Difference( check, newComponent ) do
-                    if Length( Intersection( currentVert, vertList[i] ) ) > 0 then
-                        Add(newComponent, i );
-                        check := Difference( check, [i] );
-                        currentVert := Union( currentVert, vertList[i] );
-                        done := false;
-                    fi;
-                od;
-            od;
-            Add( components, SubcomplexByFacesNC( complex, 
-                Union( List( newComponent, i-> Faces( strongComponents[i] ) ) ) ) );
+        while not IsEmpty(remaining) do
+            group := __SIMPLICIAL_AbstractConnectedComponent(
+                remaining, vertices, remaining[1]);
+            faces := Union(List(strong{group}, Faces));
+            Add(components, SubcomplexByFacesNC(complex, faces));
+            remaining := Difference(remaining, group);
         od;
-
         return components;
     end
 );
@@ -477,8 +387,7 @@ InstallMethod( StronglyConnectedComponentsAttributeOfComplex,
     end
 );
 
-## For surfaces the connected and path-connected components are
-## identical. 
+## For surfaces the connected and strongly connected components coincide.
 InstallMethod( ConnectedComponentsAttributeOfComplex,
     "for a twisted polygonal surface with strongly connected components",
     [IsTwistedPolygonalSurface and HasStronglyConnectedComponentsAttributeOfComplex ],
@@ -494,13 +403,6 @@ InstallMethod( StronglyConnectedComponentsAttributeOfComplex,
         return ConnectedComponentsAttributeOfComplex(surf);
     end
 );
-InstallImmediateMethod( StronglyConnectedComponentsAttributeOfComplex,
-    IsTwistedPolygonalSurface and IsConnectedComplex, 0, 
-    function(surf)
-        return [surf];
-    end
-);
-
 
 ##
 ##      End of connectivity

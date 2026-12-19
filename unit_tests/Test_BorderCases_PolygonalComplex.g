@@ -489,6 +489,82 @@ BindGlobal( "__SIMPLICIAL_Test_ButterflyInsertion", function()
         [6,7,11],[2,8,11],[3,4,9],[5,6,10],[1,2,11],[1,7,11] ], 4);
 end);
 
+BindGlobal( "__SIMPLICIAL_Test_ComponentQueryOrder", function()
+    local signature, check, triangle, other, c;
+
+    signature := x -> [Vertices(x), Edges(x), Faces(x)];
+    check := function(args, ordinary, strong)
+        local queries, order, complex, query, f;
+
+        queries := [IsConnectedComplex, IsStronglyConnectedComplex,
+                    ConnectedComponents, StronglyConnectedComponents];
+        for order in PermutationsList([1..4]) do
+            complex := CallFuncList(SimplicialComplexByDownwardIncidence, args);
+            for query in queries{order} do
+                query(complex);
+            od;
+            SIMPLICIAL_TestAssert(IsConnectedComplex(complex) = (Length(ordinary) <= 1));
+            SIMPLICIAL_TestAssert(IsStronglyConnectedComplex(complex) = (Length(strong) <= 1));
+            SIMPLICIAL_TestAssert(NumberOfConnectedComponents(complex) = Length(ordinary));
+            SIMPLICIAL_TestAssert(NumberOfStronglyConnectedComponents(complex) = Length(strong));
+            SIMPLICIAL_TestAssert(Set(ConnectedComponents(complex), signature) = Set(ordinary));
+            SIMPLICIAL_TestAssert(Set(StronglyConnectedComponents(complex), signature) = Set(strong));
+            SIMPLICIAL_TestAssert(ForAll(ConnectedComponents(complex), IsConnectedComplex));
+            for f in Faces(complex) do
+                SIMPLICIAL_TestAssert(signature(ConnectedComponentOfFace(complex, f))
+                    = First(ordinary, x -> f in x[3]));
+                SIMPLICIAL_TestAssert(signature(StronglyConnectedComponentOfFace(complex, f))
+                    = First(strong, x -> f in x[3]));
+            od;
+        od;
+    end;
+
+    check([[], []], [], []);
+    check([[7], [], []], [[[7], [], []]], []);
+    check([[7,8], [], []], [[[7], [], []], [[8], [], []]], []);
+    check([[[1,2],[3,4]], []], [[[1,2], [1], []], [[3,4], [2], []]], []);
+    # Sparse edge labels and two edges sharing a vertex.
+    check([[,[1,2],,[2,3]], []], [[[1,2,3], [2,4], []]], []);
+
+    triangle := [[1,2,3], [1,2,3], [1]];
+    other := [[4,5,6], [4,5,6], [2]];
+    check([[7], [[1,2],[2,3],[1,3]], [[1,2,3]]],
+          [triangle, [[7], [], []]], [triangle]);
+    check([[[1,2],[2,3],[1,3],[3,4]], [[1,2,3]]],
+          [[[1..4], [1..4], [1]]], [triangle]);
+    check([[[1,2],[2,3],[1,3],,[4,5]], [[1,2,3]]],
+          [triangle, [[4,5], [5], []]], [triangle]);
+    # An edge outside the faces joins the two ordinary components.
+    check([[[1,2],[2,3],[1,3],[4,5],[5,6],[4,6],[3,4]], [[1,2,3],[4,5,6]]],
+          [[[1..6], [1..7], [1,2]]], [triangle, other]);
+
+    # Exercise the face-pure conversion with two faces meeting at a vertex.
+    c := SimplicialComplexByDownwardIncidence(
+        [[1,2],[2,3],[1,3],[3,4],[4,5],[3,5]], [[1,2,3],[4,5,6]]);
+    SIMPLICIAL_TestAssert(IsFacePure(c));
+    SIMPLICIAL_TestAssert(NumberOfStronglyConnectedComponents(c) = 2);
+    SIMPLICIAL_TestAssert(List(ConnectedComponents(c), signature) = [signature(c)]);
+
+    # Query a face before the component list can be cached.
+    c := SimplicialComplexByDownwardIncidence([[1,2],[2,3],[1,3],[3,4]], [[1,2,3]]);
+    SIMPLICIAL_TestAssert(IsStronglyConnectedComplex(c));
+    SIMPLICIAL_TestAssert(signature(StronglyConnectedComponentOfFace(c, 1)) = triangle);
+end);
+
+BindGlobal( "__SIMPLICIAL_Test_IsolatedVertexEquality", function()
+    local c, v, w, triangle;
+
+    c := SimplicialComplexByDownwardIncidence([7,8], [], []);
+    v := SimplicialComplexByDownwardIncidence([7], [], []);
+    w := SimplicialComplexByDownwardIncidence([8], [], []);
+    SIMPLICIAL_TestAssert(c <> v and v <> w);
+    SIMPLICIAL_TestAssert((v < w) <> (w < v));
+    SIMPLICIAL_TestAssert(Set(ConnectedComponents(c)) = Set([v,w]));
+    SIMPLICIAL_TestAssert(Length(Set(ConnectedComponents(c))) = 2);
+    triangle := SimplicialComplexByDownwardIncidence([7], [[1,2],[2,3],[1,3]], [[1,2,3]]);
+    SIMPLICIAL_TestAssert(triangle <> ConnectedComponentOfFace(triangle, 1));
+end);
+
 BindGlobal( "__SIMPLICIAL_Test_IsolatedConnectedComponents", function()
     local complex;
 

@@ -4,13 +4,21 @@
 #####
 #####
 
+# Labels are sorted positive integers. An empty rank needs no offset.
+BindGlobal( "__SIMPLICIAL_LabelOffset", function(labels)
+    if IsEmpty(labels) then
+        return 0;
+    fi;
+    return Last(labels);
+end);
+
 BindGlobal( "__SIMPLICIAL_IncidenceGraph",
     function(complex)
         local maxVertex, maxEdge, maxFace, edgeList, colourList, v, e, f,
                 colSet, vertexList, verts;
 
-            maxVertex := VerticesAttributeOfComplex(complex)[NumberOfVertices(complex)];
-            maxEdge := Edges(complex)[NumberOfEdges(complex)];
+            maxVertex := __SIMPLICIAL_LabelOffset(VerticesAttributeOfComplex(complex));
+            maxEdge := __SIMPLICIAL_LabelOffset(Edges(complex));
 
             vertexList := ShallowCopy( VerticesAttributeOfComplex(complex) );
             edgeList := [];
@@ -45,50 +53,34 @@ BindGlobal( "__SIMPLICIAL_IncidenceGraph",
 InstallMethod( IncidenceGraphDigraphs, "for a polygonal complex",
     [IsPolygonalComplex],
     function( complex )
-    local data, vertexList, newColours, shift, i, j;
-    data := __SIMPLICIAL_IncidenceGraph(complex);
-    vertexList:=data[3];
-
-    newColours:=[];
-    shift:=0;
-    for i in [1..Length(vertexList)] do
-        if vertexList[i]=i+shift then
-            Add(newColours,data[2][i]+1);
-        else
-            if i=1 then
-                shift:=vertexList[i]-1;
-            else
-                shift:=vertexList[i]-vertexList[i-1]-1;
-            fi;
-            for j in [1..shift] do
-                Add(newColours,4);
-            od;
-            Add(newColours,data[2][i]+1);
-        fi;
-    od;
-
-    return [DigraphSymmetricClosure(DigraphByEdges(data[1])), newColours];
+        local data, n, colours;
+        data := __SIMPLICIAL_IncidenceGraph(complex);
+        # Keep the shifted labels and reserve colour 4 for gaps only.
+        n := __SIMPLICIAL_LabelOffset(data[3]);
+        colours := ListWithIdenticalEntries(n, 4);
+        colours{data[3]} := data[2] + 1;
+        return [DigraphSymmetricClosure(DigraphByEdges(data[1], n)), colours];
     end
 );
 
 InstallMethod( EdgeGraphDigraphs, "for a polygonal complex",
     [IsPolygonalComplex],
     function(complex)
-    local arcs, diedges, i, graph;
+        local vertices, arcs, edge, arc, graph;
 
-    arcs := [];
-    diedges := Compacted(VerticesOfEdges(complex));
-    for i in [1..Length(diedges)] do
-        arcs[2*i-1] := diedges[i];
-        arcs[2*i] := Reversed(diedges[i]);
-    od;
-
-    # Digraphs can only create graphs with vertices [1..n]
-    # Therefore we have to take a subgraph of this graph
-    graph := DigraphByEdges( arcs );
-    graph := DigraphAddVertices( graph, IsolatedVertices(complex) );
-    return InducedSubdigraph( graph, VerticesAttributeOfComplex(complex) );
-end);
+        # Digraph indices are dense, even when the vertex labels have gaps.
+        vertices := VerticesAttributeOfComplex(complex);
+        arcs := [];
+        for edge in VerticesOfEdges(complex) do
+            arc := List(edge, v -> PositionSorted(vertices, v));
+            Add(arcs, arc);
+            Add(arcs, Reversed(arc));
+        od;
+        graph := DigraphByEdges(arcs, Length(vertices));
+        SetDigraphVertexLabels(graph, vertices);
+        return graph;
+    end
+);
 
 InstallMethod( AdjacencyMatrixOfEdgeGraph, "for a twisted polygonal complex",
     [IsTwistedPolygonalComplex],
@@ -168,8 +160,8 @@ if IsPackageMarkedForLoading( "GRAPE", ">=0" ) then
  	    local graph, vertices, edges, faces, names, colours, incidence, 
 	        trivialAction, maxVert, maxEdge, colourClasses;
 
-            maxVert := VerticesAttributeOfComplex(complex)[NumberOfVertices(complex)];
-            maxEdge := Edges(complex)[NumberOfEdges(complex)];
+            maxVert := __SIMPLICIAL_LabelOffset(VerticesAttributeOfComplex(complex));
+            maxEdge := __SIMPLICIAL_LabelOffset(Edges(complex));
             vertices := ShallowCopy( VerticesAttributeOfComplex(complex) );
             edges := List( Edges(complex), e -> e + maxVert );
             faces := List( Faces(complex), f -> f + maxVert + maxEdge );

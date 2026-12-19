@@ -230,3 +230,35 @@ if IsPackageMarkedForLoading("NautyTracesInterface", ">=0.2") then
 else
 	BindGlobal( "__SIMPLICIAL_Test_Automorphism", function() end);
 fi;
+
+BindGlobal( "__SIMPLICIAL_Test_IsolatedGraphVertices", function()
+    local c, incidence, graph;
+
+    c := SimplicialComplexByDownwardIncidence([], []);
+    incidence := IncidenceGraphDigraphs(c);
+    SIMPLICIAL_TestAssert(DigraphNrVertices(incidence[1]) = 0);
+    SIMPLICIAL_TestAssert(incidence[2] = []);
+    SIMPLICIAL_TestAssert(DigraphNrVertices(EdgeGraphDigraphs(c)) = 0);
+
+    c := SimplicialComplexByDownwardIncidence([7], [], []);
+    incidence := IncidenceGraphDigraphs(c);
+    SIMPLICIAL_TestAssert(DigraphNrVertices(incidence[1]) = 7);
+    SIMPLICIAL_TestAssert(incidence[2] = [4,4,4,4,4,4,1]);
+    SIMPLICIAL_TestAssert(DigraphEdges(incidence[1]) = []);
+    SIMPLICIAL_TestAssert(DigraphVertexLabels(EdgeGraphDigraphs(c)) = [7]);
+    if IsPackageMarkedForLoading("Grape", ">=4.8.2") then
+        SIMPLICIAL_TestAssert(IncidenceGraphGrape(c).graph.names = [7]);
+    fi;
+
+    c := SimplicialComplexByDownwardIncidence([7], [[1,2],[2,3],[1,3]], [[1,2,3]]);
+    graph := EdgeGraphDigraphs(c);
+    SIMPLICIAL_TestAssert(DigraphVertexLabels(graph) = [1,2,3,7]);
+    SIMPLICIAL_TestAssert(Set(DigraphEdges(graph)) = [[1,2],[1,3],[2,1],[2,3],[3,1],[3,2]]);
+    SIMPLICIAL_TestAssert(IncidenceGraphDigraphs(c)[2] = [1,1,1,4,4,4,1,2,2,2,3]);
+
+    # An isolated vertex between the endpoints changes their dense indices.
+    c := SimplicialComplexByDownwardIncidence([4], [[2,6]], []);
+    graph := EdgeGraphDigraphs(c);
+    SIMPLICIAL_TestAssert(DigraphVertexLabels(graph) = [2,4,6]);
+    SIMPLICIAL_TestAssert(Set(DigraphEdges(graph)) = [[1,3],[3,1]]);
+end);
